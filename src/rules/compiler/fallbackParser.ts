@@ -29,9 +29,11 @@ const KIND_WORD =
   "(?:an? )?(?:transfers?|mfs cash-?outs?|card payments?|bill payments?|log-?ins?|sim swaps?|device changes?|password resets?|beneficiary adds?|salary credits?|incoming remittances?)";
 
 const STOP_ITEM =
-  "(?!(?:and|or|the|it|its|it's|either|both|this|that|their|a|an|approve|hold|decline|then|if|when|whenever|is|are|was|were|plus)\\b)";
+  "(?!(?:and|or|the|it|its|it's|either|both|this|that|their|a|an|approve|hold|decline|then|if|when|whenever|is|are|was|were|plus|lpr|rpr)\\b)";
 const ITEM_Q = "(?:qt\\d+qt|-?\\d+)";
 const ITEM_W = `(?:qt\\d+qt|-?\\d+|${STOP_ITEM}[a-z][a-z0-9_+-]*)`;
+const CONDITION_LIKE =
+  /\bit is not the case\b|\bmissing or null\b|\bor (?:more|less)\b|\b(?:one|none|any) of\b|\bequal to\b|\bequals\b|\bsomething other than\b|\bboth\b.*\band\b|\beither\b.*\bor\b|\ball of\b|\b(?:at least|at most|no more than|no less than|more than|less than|fewer than)\b|\b(?:is|are|was|were|has|have|had|contains?|exceeds?)\b/;
 
 function kindsOf(text: string): string[] {
   const out: string[] = [];
@@ -62,14 +64,21 @@ function prepare(text: string, ctx: Ctx): string {
     return ` qt${ctx.quotes.length - 1}qt `;
   });
   x = x.toLowerCase();
-  x = x.replace(/\(([^()]*)\)/g, (_m, inner: string) => {
-    const ks = kindsOf(inner);
-    if (ks.length >= 2) {
-      ctx.kinds.push(ks);
-      return ` kd${ctx.kinds.length - 1}kd `;
-    }
-    return " ";
-  });
+  x = x.replace(/,?\s*which is (?:never |always |only )?(?:true|false)(?: for (?:an? |the )?[a-z ]+?)?(?=\s*[);,.]|\s*$)/g, " ");
+  x = x.replace(/,?\s*using 1 when (?:the|their|its) (?:monthly )?average is 0\b/g, " ");
+  for (let pass = 0; pass < 16 && /\([^()]*\)/.test(x); pass++) {
+    x = x.replace(/\(([^()]*)\)/g, (_m, inner: string) => {
+      if (CONDITION_LIKE.test(inner) || /\blpr\b/.test(inner)) return ` lpr ${inner} rpr `;
+      if (/\b(?:counting|including|excluding)\b/.test(inner)) return ` ${inner} `;
+      const ks = kindsOf(inner);
+      if (ks.length >= 2) {
+        ctx.kinds.push(ks);
+        return ` kd${ctx.kinds.length - 1}kd `;
+      }
+      return " ";
+    });
+  }
+  x = x.replace(/[()]/g, " ");
   const kindList = new RegExp(`${KIND_WORD}(?:\\s*,\\s*${KIND_WORD})*\\s*,?\\s*(?:or|and)\\s+${KIND_WORD}`, "g");
   x = x.replace(kindList, (m) => {
     ctx.kinds.push(kindsOf(m));
@@ -80,7 +89,7 @@ function prepare(text: string, ctx: Ctx): string {
   x = x.replace(/\bis missing or null\b|\bis missing\b|\bis null\b/g, "ismissing");
   x = x.replace(/\bon top of (?:both of |all of |all )?(?:those|that|these|this|them)\b,?/g, "plus");
   x = x.replace(/,?\s*(?:as |when )?(?:counted|measured|computed|reckoned|calculated|going|using|by|on|in|per)?\s*(?:on|by|in|using|per|with)?\s*(?:the\s+)?(?:dhaka|local|bangladesh)\s+calendar(?:\s+(?:days?|dates?))?\s*,?/g, " ");
-  x = x.replace(/\b(?:one|none|any) of an empty list of values(?:,? which is (?:never|always) true)?/g, (m) => {
+  x = x.replace(/\b(?:one|none|any) of an empty list of (?:values|strings|words|items|elements)(?:,? ignoring case)?/g, (m) => {
     ctx.lists.push({ items: [], raw: [] });
     const head = m.startsWith("none") ? "noneof" : m.startsWith("any") ? "containsany" : "oneof";
     return `${head} ls${ctx.lists.length - 1}ls`;
@@ -141,8 +150,28 @@ function scanSplit(s: string, onSep: (word: string, depth: number) => boolean): 
   const words = s.split(/\s+/).filter(Boolean);
   const parts: string[][] = [[]];
   const stack: string[] = [];
+  let paren = 0;
   for (const w of words) {
     const bare = w.replace(/[,;:.]+$/, "");
+    if (bare === "lpr") {
+      paren++;
+      parts[parts.length - 1].push(w);
+      continue;
+    }
+    if (bare === "rpr") {
+      paren = Math.max(0, paren - 1);
+      if (paren > 0 || !onSep(w, stack.length)) {
+        parts[parts.length - 1].push(w);
+        continue;
+      }
+      parts[parts.length - 1].push(w.replace(/[,;]+$/, ""));
+      parts.push([]);
+      continue;
+    }
+    if (paren > 0) {
+      parts[parts.length - 1].push(w);
+      continue;
+    }
     if (bare === "both") stack.push("and");
     else if (bare === "either") stack.push("or");
     else if ((bare === "and" || bare === "or") && stack.length && stack[stack.length - 1] === bare) {
@@ -198,8 +227,29 @@ function splitTopWord(s: string, word: "and" | "or"): string[] {
   return scanSplit(s, (w, depth) => depth === 0 && w === word);
 }
 
-function parseGroup(input: string, ctx: Ctx, depth = 0): Condition {
+function unwrap(input: string): string {
   let s = cleanup(input);
+  for (let i = 0; i < 16; i++) {
+    const words = s.split(" ");
+    if (words.length < 2 || words[0] !== "lpr" || words[words.length - 1] !== "rpr") break;
+    let depth = 0;
+    let wraps = true;
+    for (let k = 0; k < words.length; k++) {
+      if (words[k] === "lpr") depth++;
+      else if (words[k] === "rpr") depth--;
+      if (depth === 0 && k < words.length - 1) {
+        wraps = false;
+        break;
+      }
+    }
+    if (!wraps) break;
+    s = cleanup(words.slice(1, -1).join(" "));
+  }
+  return s;
+}
+
+function parseGroup(input: string, ctx: Ctx, depth = 0): Condition {
+  let s = unwrap(input.replace(/\b(lpr|rpr)([,;:.])/g, "$1 $2"));
   s = s.replace(/^(?:plus|in addition|additionally|also)\s*,?\s*/, "").trim();
   if (!s || depth > 12) return { any: [] };
   let m = /^it is not the case that\s+(.*)$/.exec(s);
@@ -207,7 +257,7 @@ function parseGroup(input: string, ctx: Ctx, depth = 0): Condition {
   if (/^all of an empty list of conditions/.test(s)) return { all: [] };
   if (/^(?:any|one)(?: one)? of an empty list of conditions/.test(s)) return { any: [] };
   m = /^([^:]{0,90}?):\s*(.+)$/.exec(s);
-  if (m && /\b(?:things?|these|following|conditions?|all|any|together)\b/.test(m[1])) {
+  if (m && !/\blpr\b/.test(m[1]) && /\b(?:things?|these|following|conditions?|all|any|together)\b/.test(m[1])) {
     const head = m[1];
     const { items } = listSplit(m[2]);
     const kids = items.map((it) => parseGroup(it, ctx, depth + 1));
@@ -337,8 +387,8 @@ function detectFact(l: string, W: number | undefined, ctx: Ctx): string {
   ) {
     return "counterparty.is_new";
   }
-  if (has(/\bhome\b|\busual (?:city|district|place|town|area)/) && !has(/qt\d+qt|ls\d+ls/)) return "txn.geo_is_home";
-  if (has(/\busual (?:city|district|town|area)|\bhome (?:city|district|geo)/)) return "event.customer.home_geo";
+  if (has(/\bhome\b|\busual (?:city|district|place|town|area|location|geo)/) && !has(/qt\d+qt|ls\d+ls/)) return "txn.geo_is_home";
+  if (has(/\busual (?:city|district|town|area|location|place|geo)|\bhome (?:city|district|geo|location)/)) return "event.customer.home_geo";
   if (has(/\bsegment\b|\bstudents?\b|\bsalaried\b|\bbusiness(?:es)?\b|\belderly\b|\bexpat\b|\bgeneral customers?\b/)) return "event.customer.segment";
   if (has(/\baged?\b|\bage band\b|\byears? old\b/)) return "event.customer.age_band";
   if (has(/\baccount (?:was )?opened\b|\baccount age\b|\bdays old\b|\bopened\b/)) return "event.customer.account_age_days";
@@ -438,7 +488,7 @@ function scalarValue(l: string, fact: string, ctx: Ctx): Item | undefined {
 }
 
 function parseLeaf(s: string, ctx: Ctx): Condition {
-  let l = ` ${s} `;
+  let l = ` ${s.replace(/\b(?:lpr|rpr)\b/g, " ").replace(/\s+/g, " ").trim()} `;
   let W: number | undefined;
   const wm =
     /\b(?:in|within|during|over|across)\s+the\s+(?:last\s+|past\s+|previous\s+|preceding\s+)?(\d+)\s+minutes?(?:\s+(?:before|leading up to|prior to|ahead of)\s+(?:this|the current)\s+(?:one|event|payment|transaction|transfer|login|card payment|cash-?out))?/.exec(
