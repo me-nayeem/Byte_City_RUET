@@ -2,11 +2,11 @@ services:
   - type: web
     name: night-watch
     runtime: node
-    plan: starter
-    numInstances: 1
+    plan: free
     buildCommand: npm ci && npm run build
-    startCommand: npm start
+    startCommand: node dist/server.js
     healthCheckPath: /health
+    autoDeploy: false
     envVars:
       - key: NODE_VERSION
         value: "22"
