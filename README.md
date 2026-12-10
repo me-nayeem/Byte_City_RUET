@@ -59,7 +59,18 @@ Set `OPENAI_API_KEY` in `.env` to enable the LLM path. Without it, the fallback 
 | `DEDUPE_REASONS` | true | Remove repeated reason codes |
 | `DROP_NONE_WHEN_OTHERS` | true | Drop `NONE` when another reason is present |
 | `NIGHTWATCH_NO_LLM` | unset | `1` forces the fallback parser |
+| `KEEPALIVE_URL` | auto | Public base URL to self-ping. Detected from `SPACE_HOST` (Hugging Face) or `RENDER_EXTERNAL_URL` (Render) |
+| `KEEPALIVE_MS` | 240000 | Self-ping interval |
+| `KEEPALIVE` | on | `off` disables self-ping |
 
-## Deploy (Render)
+## Deploy
 
-`render.yaml` defines one Starter web service, with health check `/health`. Set `OPENAI_API_KEY` in the dashboard and run **exactly one instance**, because state lives in memory. A `Dockerfile` is included for other hosts.
+State lives in memory, so run **exactly one instance** and do not redeploy during the evaluation window.
+
+### Main host: Render free
+
+`render.yaml` defines one free web service with health check `/health`. The free tier sleeps after 15 minutes without inbound traffic, so the app self-pings `RENDER_EXTERNAL_URL` every 4 minutes. Also add an external pinger.
+
+### Second host: Railway or Koyeb (Dockerfile)
+
+The `Dockerfile` builds a small non-root image. It listens on the platform's `PORT`, or on 7860 if none is set. The keep-alive detects `RAILWAY_PUBLIC_DOMAIN` and `KOYEB_PUBLIC_DOMAIN` automatically, or you can set `KEEPALIVE_URL`.
