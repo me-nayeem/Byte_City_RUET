@@ -1,11 +1,16 @@
 export function normalizeText(t: string): string {
-  return t
-    .normalize("NFC")
-    .replace(/[‘’ʼ′]/g, "'")
-    .replace(/[“”„″]/g, '"')
-    .replace(/[–—]/g, "-")
-    .replace(/ /g, " ")
-    .replace(/\s+/g, " ")
+  const parts = t.normalize("NFC").replace(/[“”„″]/g, '"').split('"');
+  return parts
+    .map((p, i) =>
+      i % 2 === 1 && i < parts.length - 1
+        ? p
+        : p
+            .replace(/[‘’ʼ′]/g, "'")
+            .replace(/[–—]/g, "-")
+            .replace(/\u00a0/g, " ")
+            .replace(/\s+/g, " ")
+    )
+    .join('"')
     .trim();
 }
 
