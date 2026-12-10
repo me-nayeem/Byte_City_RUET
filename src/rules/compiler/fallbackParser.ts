@@ -75,10 +75,11 @@ function prepare(text: string, ctx: Ctx): string {
     ctx.kinds.push(kindsOf(m));
     return ` kd${ctx.kinds.length - 1}kd `;
   });
-  x = x.replace(/\bor (?:more|greater|higher|above|older|over)\b/g, "ormore");
-  x = x.replace(/\bor (?:less|fewer|lower|below|younger|under)\b/g, "orless");
+  x = x.replace(/\bor (?:more|greater|higher|above|older|over|later|after|longer)\b/g, "ormore");
+  x = x.replace(/\bor (?:less|fewer|lower|below|younger|under|earlier|before|sooner)\b/g, "orless");
   x = x.replace(/\bis missing or null\b|\bis missing\b|\bis null\b/g, "ismissing");
   x = x.replace(/\bon top of (?:both of |all of |all )?(?:those|that|these|this|them)\b,?/g, "plus");
+  x = x.replace(/,?\s*(?:as |when )?(?:counted|measured|computed|reckoned|calculated|going|using|by|on|in|per)?\s*(?:on|by|in|using|per|with)?\s*(?:the\s+)?(?:dhaka|local|bangladesh)\s+calendar(?:\s+(?:days?|dates?))?\s*,?/g, " ");
   x = x.replace(/\b(?:one|none|any) of an empty list of values(?:,? which is (?:never|always) true)?/g, (m) => {
     ctx.lists.push({ items: [], raw: [] });
     const head = m.startsWith("none") ? "noneof" : m.startsWith("any") ? "containsany" : "oneof";
@@ -327,7 +328,7 @@ function detectFact(l: string, W: number | undefined, ctx: Ctx): string {
   if (has(/\bbalance\b|\bcould still spend\b|\bavailable\b/)) return "account.balance";
   if (has(/\bhour\b|\bo'clock\b|\bclock\b/)) return "txn.hour";
   if (has(/\bpercent|%|\bpercentage\b/)) return "txn.amount_pct_of_monthly_avg";
-  if (has(/\bfirst paid\b|\bfirst sent\b|\bfirst (?:paid|payment)\b/) && has(/\bdays?\b/)) return "counterparty.first_seen_days";
+  if (has(/\bfirst (?:paid|sent|seen|saw|used|transacted|payment|transfer|appeared|met)\b|\bfirst (?:\w+ )?(?:paid|sent|seen|saw)\b/) && has(/\bdays?\b/)) return "counterparty.first_seen_days";
   if (has(/\bfraudster|\bconfirmed\b.*\bfraud|\bfraud\b.*\bconfirmed/)) return "counterparty.confirmed_fraud";
   if (
     has(
