@@ -5,7 +5,8 @@
   "description": "Night Watch real-time fraud rule engine",
   "main": "dist/server.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "dev": "tsx src/server.ts",
     "test": "tsx --test \"test/**/*.test.ts\"",
